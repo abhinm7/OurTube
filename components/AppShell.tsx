@@ -54,6 +54,7 @@ function BottomNav() {
   const isAdmin = pathname.startsWith("/admin");
   const isWatch = pathname.startsWith("/watch");
   const isReels = pathname.startsWith("/reels");
+  const isProfile = pathname.startsWith("/profile");
   const isFeed = pathname === "/";
 
   if (isAdmin || isWatch) return null;
@@ -65,7 +66,7 @@ function BottomNav() {
         aria-label="Primary navigation"
         className="fixed inset-x-0 bottom-0 z-40 h-16 border-t border-emerald-500/15 bg-[#050706]/95 backdrop-blur-md"
       >
-        <div className="mx-auto grid h-full max-w-md grid-cols-2">
+        <div className="mx-auto grid h-full max-w-lg grid-cols-3">
           <Link
             href="/"
             className={`flex flex-col items-center justify-center gap-1 text-xs font-medium transition ${
@@ -138,6 +139,39 @@ function BottomNav() {
               </svg>
             </span>
             <span>Reels</span>
+          </Link>
+
+          <Link
+            href="/profile"
+            className={`flex flex-col items-center justify-center gap-1 text-xs font-medium transition ${
+              isProfile
+                ? "text-emerald-400"
+                : "text-zinc-400 hover:text-emerald-200"
+            }`}
+          >
+            <span
+              className={`flex h-7 w-12 items-center justify-center rounded-full transition ${
+                isProfile
+                  ? "bg-emerald-500/20 text-emerald-400 ring-1 ring-emerald-500/40"
+                  : "text-zinc-400"
+              }`}
+            >
+              <svg
+                viewBox="0 0 24 24"
+                fill={isProfile ? "currentColor" : "none"}
+                stroke="currentColor"
+                strokeWidth={isProfile ? 0 : 1.8}
+                className="h-5 w-5"
+                aria-hidden="true"
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"
+                />
+              </svg>
+            </span>
+            <span>Profile</span>
           </Link>
         </div>
       </nav>

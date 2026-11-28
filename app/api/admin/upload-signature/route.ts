@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { isAdminAuthenticated } from "@/lib/auth";
+import { getAuthenticatedUserId, isAdminAuthenticated } from "@/lib/auth";
 import {
   createCloudinaryUploadSignature,
   getStorageBackend,
@@ -7,8 +7,11 @@ import {
 import type { VideoKind } from "@/lib/types";
 
 export async function POST(request: Request) {
-  const authed = await isAdminAuthenticated();
-  if (!authed) {
+  const [isAdmin, userId] = await Promise.all([
+    isAdminAuthenticated(),
+    getAuthenticatedUserId(),
+  ]);
+  if (!isAdmin && !userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

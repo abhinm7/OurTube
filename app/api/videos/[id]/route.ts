@@ -1,14 +1,18 @@
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
-import { isAdminAuthenticated } from "@/lib/auth";
-import { deleteVideoById } from "@/lib/storage";
+import { getAuthenticatedUserId, isAdminAuthenticated } from "@/lib/auth";
+import { deleteVideoById, getVideoById } from "@/lib/storage";
 
 export async function DELETE(
   _request: NextRequest,
   ctx: RouteContext<"/api/videos/[id]">
 ) {
-  const authed = await isAdminAuthenticated();
-  if (!authed) {
+  const [isAdmin, userId] = await Promise.all([
+    isAdminAuthenticated(),
+    getAuthenticatedUserId(),
+  ]);
+
+  if (!isAdmin && !userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -18,6 +22,16 @@ export async function DELETE(
   }
 
   try {
+    if (!isAdmin) {
+      const existing = await getVideoById(id);
+      if (!existing) {
+        return NextResponse.json({ error: "Video not found" }, { status: 404 });
+      }
+      if (!userId || existing.userId !== userId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
+
     const deleted = await deleteVideoById(id);
     if (!deleted) {
       return NextResponse.json({ error: "Video not found" }, { status: 404 });

@@ -36,36 +36,20 @@ body {
   }
 }
 
-.ourtube-shine-white {
+.netflix-shine-red {
   background: linear-gradient(
     110deg,
-    #d4d4d8 0%,
-    #f4f4f5 38%,
-    #ffffff 50%,
-    #f4f4f5 62%,
-    #d4d4d8 100%
+    #b20710 0%,
+    #e50914 38%,
+    #ff4b55 50%,
+    #e50914 62%,
+    #b20710 100%
   );
   background-size: 250% 100%;
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
-  animation: ourtube-shine 4.5s ease-in-out infinite;
-}
-
-.ourtube-shine-green {
-  background: linear-gradient(
-    110deg,
-    #10b981 0%,
-    #34d399 38%,
-    #d1fae5 50%,
-    #34d399 62%,
-    #10b981 100%
-  );
-  background-size: 250% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: ourtube-shine 4.5s ease-in-out infinite;
+  animation: ourtube-shine 5s ease-in-out infinite;
 }
 
 /* Hide scrollbars cleanly for vertical Reels snap container */

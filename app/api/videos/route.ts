@@ -1,8 +1,10 @@
 import { NextResponse } from "next/server";
-import { isAdminAuthenticated } from "@/lib/auth";
+import { getAuthenticatedUserId, isAdminAuthenticated } from "@/lib/auth";
+import { dbFindUserById, isDatabaseConfigured } from "@/lib/db";
 import {
   getStorageBackend,
   listVideos,
+  listVideosByUser,
   saveCloudinaryVideo,
   saveLocalVideo,
 } from "@/lib/storage";
@@ -11,6 +13,16 @@ import type { VideoKind } from "@/lib/types";
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
+    const mine = searchParams.get("mine");
+    if (mine === "1") {
+      const userId = await getAuthenticatedUserId();
+      if (!userId) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      }
+      const videos = await listVideosByUser(userId);
+      return NextResponse.json({ videos });
+    }
+
     const kindParam = searchParams.get("kind");
     const kind: VideoKind | undefined =
       kindParam === "feed" || kindParam === "reel" ? kindParam : undefined;
@@ -24,9 +36,27 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const authed = await isAdminAuthenticated();
-  if (!authed) {
+  const [isAdmin, userId] = await Promise.all([
+    isAdminAuthenticated(),
+    getAuthenticatedUserId(),
+  ]);
+  if (!isAdmin && !userId) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  let authorId: string | null = null;
+  let authorName: string | null = null;
+  let authorAvatar: string | null = null;
+
+  if (userId && isDatabaseConfigured()) {
+    const user = await dbFindUserById(userId);
+    if (user) {
+      authorId = user.id;
+      authorName = `${user.firstName} ${user.lastName}`.trim();
+      authorAvatar = user.avatarUrl;
+    } else if (!isAdmin) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
   }
 
   try {
@@ -59,6 +89,9 @@ export async function POST(request: Request) {
         title: body.title ?? "",
         description: body.description ?? "",
         kind,
+        userId: authorId,
+        authorName,
+        authorAvatar,
       });
 
       return NextResponse.json({ video: item }, { status: 201 });
@@ -106,6 +139,9 @@ export async function POST(request: Request) {
       duration,
       videoFile,
       thumbnailFile,
+      userId: authorId,
+      authorName,
+      authorAvatar,
     });
 
     return NextResponse.json({ video: item }, { status: 201 });

@@ -37,10 +37,25 @@ async function WatchContent({ params }: { params: Promise<{ id: string }> }) {
             </h1>
             <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
               <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-[10px] font-bold text-emerald-400 ring-1 ring-emerald-500/30">
-                  OT
-                </span>
-                OurTube
+                {video.authorAvatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={video.authorAvatar}
+                    alt={video.authorName || "Creator"}
+                    className="h-6 w-6 rounded-full object-cover ring-1 ring-emerald-500/35"
+                  />
+                ) : (
+                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-[10px] font-bold text-emerald-400 ring-1 ring-emerald-500/30">
+                    {video.authorName
+                      ? video.authorName
+                          .split(/\s+/)
+                          .slice(0, 2)
+                          .map((part) => part[0]?.toUpperCase() || "")
+                          .join("") || "GF"
+                      : "GF"}
+                  </span>
+                )}
+                {video.authorName || "GouthamFlix"}
               </span>
               <span>·</span>
               <span>{formatRelativeDate(video.createdAt)}</span>

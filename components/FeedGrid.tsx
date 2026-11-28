@@ -95,15 +95,31 @@ export function FeedGrid({ videos }: { videos: VideoItem[] }) {
             </div>
 
             <div className="mt-3 flex items-start gap-3 px-0.5">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-400 ring-1 ring-emerald-500/30">
-                OT
-              </div>
+              {video.authorAvatar ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={video.authorAvatar}
+                  alt={video.authorName || "Creator"}
+                  className="mt-0.5 h-9 w-9 shrink-0 rounded-full object-cover ring-1 ring-emerald-500/35"
+                />
+              ) : (
+                <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-500/15 text-xs font-bold text-emerald-400 ring-1 ring-emerald-500/30">
+                  {video.authorName
+                    ? video.authorName
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((part) => part[0]?.toUpperCase() || "")
+                        .join("") || "GF"
+                    : "GF"}
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <h2 className="line-clamp-2 text-sm font-semibold leading-snug text-zinc-100 group-hover:text-emerald-300 transition-colors">
                   {video.title}
                 </h2>
                 <p className="mt-1 text-xs text-zinc-400">
-                  OurTube · {formatRelativeDate(video.createdAt)}
+                  {video.authorName || "GouthamFlix"} ·{" "}
+                  {formatRelativeDate(video.createdAt)}
                 </p>
               </div>
             </div>

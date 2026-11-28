@@ -6,8 +6,10 @@ import {
   dbGetVideoById,
   dbInsertVideo,
   dbListVideos,
+  dbListVideosByUser,
   isDatabaseConfigured,
 } from "./db";
+import { getHlsStreamUrl } from "./stream";
 import type { StorageBackend, StorageStatus, VideoItem, VideoKind } from "./types";
 
 const DATA_DIR = path.join(process.cwd(), ".ourtube-data");
@@ -105,6 +107,10 @@ function cloudinaryThumbnailUrl(cloudName: string, publicId: string): string {
   return `https://res.cloudinary.com/${cloudName}/video/upload/so_1,w_720,c_fill,f_jpg,q_auto/${publicId}.jpg`;
 }
 
+function cloudinaryAvatarUrl(cloudName: string, publicId: string): string {
+  return `https://res.cloudinary.com/${cloudName}/image/upload/w_256,h_256,c_fill,g_face,f_auto,q_auto/${publicId}`;
+}
+
 interface CloudinaryResource {
   public_id: string;
   secure_url: string;
@@ -141,6 +147,9 @@ function mapCloudinaryResource(
     storage: "cloudinary",
     storageKey: resource.public_id,
     thumbnailKey: null,
+    userId: null,
+    authorName: null,
+    authorAvatar: null,
   };
 }
 
@@ -182,6 +191,14 @@ export async function listVideos(kind?: VideoKind): Promise<VideoItem[]> {
   );
 }
 
+export async function listVideosByUser(userId: string): Promise<VideoItem[]> {
+  if (isDatabaseConfigured()) {
+    return dbListVideosByUser(userId);
+  }
+  const items = await listVideos();
+  return items.filter((item) => item.userId === userId);
+}
+
 export async function getVideoById(id: string): Promise<VideoItem | null> {
   if (isDatabaseConfigured()) {
     return dbGetVideoById(id);
@@ -196,6 +213,53 @@ export async function getVideoById(id: string): Promise<VideoItem | null> {
   return items.find((v) => v.id === id) ?? null;
 }
 
+export async function saveAvatarImage(
+  file: File
+): Promise<{ avatarUrl: string; avatarKey: string }> {
+  const cloud = getCloudinaryConfig();
+  if (cloud) {
+    const timestamp = Math.floor(Date.now() / 1000);
+    const folder = "ourtube/avatars";
+    const toSign = `folder=${folder}&timestamp=${timestamp}${cloud.apiSecret}`;
+    const signature = crypto.createHash("sha1").update(toSign).digest("hex");
+
+    const form = new FormData();
+    form.append("file", file);
+    form.append("api_key", cloud.apiKey);
+    form.append("timestamp", String(timestamp));
+    form.append("signature", signature);
+    form.append("folder", folder);
+
+    const res = await fetch(
+      `https://api.cloudinary.com/v1_1/${cloud.cloudName}/image/upload`,
+      { method: "POST", body: form }
+    );
+    if (!res.ok) {
+      throw new Error("Failed to upload profile picture.");
+    }
+    const json = (await res.json()) as {
+      public_id: string;
+      secure_url: string;
+    };
+    return {
+      avatarUrl: cloudinaryAvatarUrl(cloud.cloudName, json.public_id),
+      avatarKey: json.public_id,
+    };
+  }
+
+  await ensureLocalDirs();
+  const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+  const rawExt = path.extname(file.name || "").toLowerCase();
+  const safeExt = /^[.][a-z0-9]{1,6}$/.test(rawExt) ? rawExt : ".jpg";
+  const filename = `avatar-${id}${safeExt}`;
+  const bytes = Buffer.from(await file.arrayBuffer());
+  await fs.writeFile(path.join(MEDIA_DIR, filename), bytes);
+  return {
+    avatarUrl: `/api/media/${filename}`,
+    avatarKey: filename,
+  };
+}
+
 export async function saveLocalVideo(params: {
   title: string;
   description: string;
@@ -203,6 +267,9 @@ export async function saveLocalVideo(params: {
   duration: number;
   videoFile: File;
   thumbnailFile?: File | null;
+  userId?: string | null;
+  authorName?: string | null;
+  authorAvatar?: string | null;
 }): Promise<VideoItem> {
   await ensureLocalDirs();
 
@@ -241,6 +308,9 @@ export async function saveLocalVideo(params: {
     storage: "local",
     storageKey: videoFilename,
     thumbnailKey: thumbnailFilename,
+    userId: params.userId ?? null,
+    authorName: params.authorName ?? null,
+    authorAvatar: params.authorAvatar ?? null,
   };
 
   if (isDatabaseConfigured()) {
@@ -312,6 +382,9 @@ export async function saveCloudinaryVideo(payload: {
   title: string;
   description: string;
   kind: VideoKind;
+  userId?: string | null;
+  authorName?: string | null;
+  authorAvatar?: string | null;
 }): Promise<VideoItem> {
   const cloud = getCloudinaryConfig();
   const cloudName = cloud?.cloudName ?? "";
@@ -329,7 +402,16 @@ export async function saveCloudinaryVideo(payload: {
     storage: "cloudinary",
     storageKey: payload.public_id,
     thumbnailKey: null,
+    userId: payload.userId ?? null,
+    authorName: payload.authorName ?? null,
+    authorAvatar: payload.authorAvatar ?? null,
   };
+
+  const hlsUrl = getHlsStreamUrl(item.videoUrl);
+  if (hlsUrl) {
+    // Warm up Cloudinary HLS segmentation in the background so first play is instant
+    void fetch(hlsUrl).catch(() => undefined);
+  }
 
   if (isDatabaseConfigured()) {
     return dbInsertVideo(item);
@@ -338,7 +420,10 @@ export async function saveCloudinaryVideo(payload: {
   return item;
 }
 
-async function destroyCloudinaryAsset(publicId: string): Promise<boolean> {
+async function destroyCloudinaryAsset(
+  publicId: string,
+  resourceType: "video" | "image" = "video"
+): Promise<boolean> {
   const cloud = getCloudinaryConfig();
   if (!cloud || !publicId) return false;
 
@@ -353,7 +438,7 @@ async function destroyCloudinaryAsset(publicId: string): Promise<boolean> {
   form.set("signature", signature);
 
   const res = await fetch(
-    `https://api.cloudinary.com/v1_1/${cloud.cloudName}/video/destroy`,
+    `https://api.cloudinary.com/v1_1/${cloud.cloudName}/${resourceType}/destroy`,
     {
       method: "POST",
       body: form,
@@ -362,6 +447,18 @@ async function destroyCloudinaryAsset(publicId: string): Promise<boolean> {
   if (!res.ok) return false;
   const json = (await res.json()) as { result?: string };
   return json.result === "ok" || json.result === "not found";
+}
+
+export async function deleteAvatarAsset(avatarKey: string | null | undefined) {
+  if (!avatarKey) return;
+  if (getCloudinaryConfig()) {
+    await destroyCloudinaryAsset(avatarKey, "image").catch(() => false);
+  } else {
+    const filePath = getLocalMediaPath(avatarKey);
+    if (filePath) {
+      await fs.unlink(filePath).catch(() => undefined);
+    }
+  }
 }
 
 async function deleteLocalFiles(storageKey: string, thumbnailKey?: string | null) {
@@ -383,7 +480,7 @@ export async function deleteVideoById(id: string): Promise<boolean> {
     if (!deleted) return false;
 
     if (deleted.storage === "cloudinary") {
-      await destroyCloudinaryAsset(deleted.storageKey).catch(() => false);
+      await destroyCloudinaryAsset(deleted.storageKey, "video").catch(() => false);
     } else {
       await deleteLocalFiles(deleted.storageKey, deleted.thumbnailKey);
     }
@@ -398,7 +495,7 @@ export async function deleteVideoById(id: string): Promise<boolean> {
     } catch {
       return false;
     }
-    return destroyCloudinaryAsset(publicId);
+    return destroyCloudinaryAsset(publicId, "video");
   }
 
   return enqueueCatalogWrite(async () => {

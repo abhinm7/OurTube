@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDuration } from "@/lib/format";
+import { attachVideoStream } from "@/lib/hlsClient";
 
 const INACTIVITY_MS = 3000;
 
@@ -26,6 +27,7 @@ export function VideoPlayer({
   );
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(true);
   const [isMuted, setIsMuted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(
@@ -87,12 +89,13 @@ export function VideoPlayer({
     [scheduleHide]
   );
 
-  // Auto-play on mount when opening the player screen
+  // Attach chunked HLS stream (~10s buffer) and auto-play on mount
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
 
     let cancelled = false;
+
     async function startPlayback() {
       if (!video || cancelled) return;
       syncDuration(video);
@@ -116,16 +119,30 @@ export function VideoPlayer({
         } catch {
           if (!cancelled) {
             setIsPlaying(false);
+            setIsBuffering(false);
             setControlsVisible(true);
           }
         }
       }
     }
 
-    startPlayback();
+    const detachStream = attachVideoStream(video, src, {
+      onDuration: (total) => {
+        if (!cancelled && Number.isFinite(total) && total > 0) {
+          setDuration(total);
+        }
+      },
+      onManifestReady: () => {
+        void startPlayback();
+      },
+    });
+
+    // Also attempt start immediately for native/Safari or cached sources
+    void startPlayback();
 
     return () => {
       cancelled = true;
+      detachStream();
       clearHideTimer();
       if (seekFeedbackTimerRef.current) {
         clearTimeout(seekFeedbackTimerRef.current);
@@ -159,6 +176,7 @@ export function VideoPlayer({
     } else {
       video.pause();
       setIsPlaying(false);
+      setIsBuffering(false);
       revealControls(false);
     }
   }, [revealControls]);
@@ -178,6 +196,7 @@ export function VideoPlayer({
           ? Math.min(effectiveDuration, Math.max(0, rawNext))
           : Math.max(0, rawNext);
 
+      setIsBuffering(true);
       video.currentTime = next;
       setCurrentTime(next);
 
@@ -278,18 +297,33 @@ export function VideoPlayer({
     >
       <video
         ref={videoRef}
-        src={src}
         poster={poster ?? undefined}
         playsInline
         preload="auto"
+        onLoadStart={() => setIsBuffering(true)}
         onLoadedMetadata={(e) => syncDuration(e.currentTarget)}
         onDurationChange={(e) => syncDuration(e.currentTarget)}
-        onCanPlay={(e) => syncDuration(e.currentTarget)}
-        onTimeUpdate={(e) => {
-          if (!isScrubbing) {
-            setCurrentTime(e.currentTarget.currentTime);
-          }
+        onCanPlay={(e) => {
           syncDuration(e.currentTarget);
+          setIsBuffering(false);
+        }}
+        onWaiting={() => setIsBuffering(true)}
+        onStalled={() => setIsBuffering(true)}
+        onSeeking={() => setIsBuffering(true)}
+        onSeeked={() => setIsBuffering(false)}
+        onPlaying={() => {
+          setIsBuffering(false);
+          setIsPlaying(true);
+        }}
+        onTimeUpdate={(e) => {
+          const vid = e.currentTarget;
+          if (!isScrubbing) {
+            setCurrentTime(vid.currentTime);
+          }
+          if (!vid.paused && vid.readyState >= 3) {
+            setIsBuffering(false);
+          }
+          syncDuration(vid);
         }}
         onPlay={() => {
           setIsPlaying(true);
@@ -297,14 +331,29 @@ export function VideoPlayer({
         }}
         onPause={() => {
           setIsPlaying(false);
+          setIsBuffering(false);
           revealControls(false);
         }}
         onEnded={() => {
           setIsPlaying(false);
+          setIsBuffering(false);
           revealControls(false);
         }}
+        onError={() => setIsBuffering(false)}
         className="h-full w-full object-contain"
       />
+
+      {/* Transparent loading spinner shown whenever video is loading/buffering */}
+      {isBuffering && (
+        <div
+          aria-label="Loading video"
+          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+        >
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-black/30 ring-1 ring-white/25 backdrop-blur-md">
+            <span className="h-8 w-8 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+          </div>
+        </div>
+      )}
 
       {/* Subtle tap-to-unmute pill if browser blocked unmuted autoplay */}
       {mutedAutoplayNotice && isMuted && (
@@ -399,7 +448,9 @@ export function VideoPlayer({
               e.stopPropagation();
               void togglePlay();
             }}
-            className="flex h-16 w-16 items-center justify-center rounded-full bg-black/35 text-white shadow-lg ring-1 ring-white/30 backdrop-blur-md transition hover:scale-105 hover:bg-black/55 hover:ring-white/50 active:scale-95 sm:h-20 sm:w-20"
+            className={`flex h-16 w-16 items-center justify-center rounded-full bg-black/35 text-white shadow-lg ring-1 ring-white/30 backdrop-blur-md transition hover:scale-105 hover:bg-black/55 hover:ring-white/50 active:scale-95 sm:h-20 sm:w-20 ${
+              isBuffering ? "opacity-0 pointer-events-none" : "opacity-100"
+            }`}
           >
             {isPlaying ? (
               <svg
@@ -490,6 +541,7 @@ export function VideoPlayer({
                 setScrubTime(val);
                 const video = videoRef.current;
                 if (video) {
+                  setIsBuffering(true);
                   video.currentTime = val;
                 }
                 setCurrentTime(val);

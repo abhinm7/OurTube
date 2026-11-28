@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "OurTube",
-  description: "Watch uploaded videos and vertical reels on OurTube.",
+  title: "GouthamFlix",
+  description: "Watch uploaded videos and vertical reels on GouthamFlix.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

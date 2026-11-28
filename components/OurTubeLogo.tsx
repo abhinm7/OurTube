@@ -1,20 +1,19 @@
-import { Pacifico } from "next/font/google";
+import { Bebas_Neue } from "next/font/google";
 
-const curlyFont = Pacifico({
+const netflixFont = Bebas_Neue({
   subsets: ["latin"],
   weight: "400",
 });
 
 export function OurTubeLogo({ size = "md" }: { size?: "md" | "lg" }) {
   const textSize =
-    size === "lg" ? "text-[34px] leading-none" : "text-[26px] leading-none";
+    size === "lg" ? "text-[42px] leading-none" : "text-[30px] leading-none";
 
   return (
     <span
-      className={`${curlyFont.className} ${textSize} inline-block px-1 py-0.5 tracking-wide drop-shadow-[0_0_12px_rgba(16,185,129,0.28)]`}
+      className={`${netflixFont.className} ${textSize} inline-block origin-left scale-y-110 tracking-[0.06em] uppercase netflix-shine-red drop-shadow-[0_2px_12px_rgba(229,9,20,0.4)]`}
     >
-      <span className="ourtube-shine-white">Our</span>
-      <span className="ourtube-shine-green">Tube</span>
+      GOUTHAMFLIX
     </span>
   );
 }

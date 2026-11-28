@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { formatRelativeDate } from "@/lib/format";
+import { attachVideoStream } from "@/lib/hlsClient";
 import type { VideoItem } from "@/lib/types";
 
 function ReelCard({
@@ -18,24 +19,20 @@ function ReelCard({
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isPaused, setIsPaused] = useState(false);
+  const [isBuffering, setIsBuffering] = useState(false);
   const [progress, setProgress] = useState(0);
   const [blockedUnmuted, setBlockedUnmuted] = useState(false);
 
+  // Attach HLS chunked stream when active and release when inactive
   useEffect(() => {
     const el = videoRef.current;
-    if (!el) return;
+    if (!el || !isActive) return;
 
-    if (!isActive) {
-      el.pause();
-      el.currentTime = 0;
-      return;
-    }
-
-    el.muted = isMuted;
     let cancelled = false;
 
     async function playReel() {
       if (!el || cancelled) return;
+      el.muted = isMuted;
       try {
         await el.play();
         if (!cancelled) {
@@ -53,17 +50,25 @@ function ReelCard({
         } catch {
           if (!cancelled) {
             setIsPaused(true);
+            setIsBuffering(false);
           }
         }
       }
     }
 
+    const detach = attachVideoStream(el, video.videoUrl, {
+      onManifestReady: () => {
+        void playReel();
+      },
+    });
     void playReel();
 
     return () => {
       cancelled = true;
+      el.pause();
+      detach();
     };
-  }, [isActive, isMuted]);
+  }, [isActive, video.videoUrl, isMuted]);
 
   const handleTogglePlay = async () => {
     const el = videoRef.current;
@@ -85,6 +90,7 @@ function ReelCard({
     } else {
       el.pause();
       setIsPaused(true);
+      setIsBuffering(false);
     }
   };
 
@@ -95,18 +101,32 @@ function ReelCard({
     >
       <video
         ref={videoRef}
-        src={video.videoUrl}
         poster={video.thumbnailUrl ?? undefined}
         loop
         playsInline
         muted={isMuted}
-        preload={isActive ? "auto" : "metadata"}
+        preload="none"
+        onLoadStart={() => {
+          if (isActive) setIsBuffering(true);
+        }}
+        onWaiting={() => {
+          if (isActive) setIsBuffering(true);
+        }}
+        onStalled={() => {
+          if (isActive) setIsBuffering(true);
+        }}
+        onCanPlay={() => setIsBuffering(false)}
+        onPlaying={() => setIsBuffering(false)}
         onTimeUpdate={(e) => {
           const vid = e.currentTarget;
+          if (vid.readyState >= 3 && !vid.paused) {
+            setIsBuffering(false);
+          }
           if (vid.duration > 0) {
             setProgress((vid.currentTime / vid.duration) * 100);
           }
         }}
+        onError={() => setIsBuffering(false)}
         className="h-full w-full object-cover"
       />
 
@@ -170,10 +190,22 @@ function ReelCard({
         </button>
       </div>
 
+      {/* Transparent loading spinner */}
+      {isActive && isBuffering && !isPaused && (
+        <div
+          aria-label="Loading reel"
+          className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+        >
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-black/30 ring-1 ring-white/25 backdrop-blur-md">
+            <span className="h-7 w-7 animate-spin rounded-full border-2 border-white/25 border-t-white" />
+          </span>
+        </div>
+      )}
+
       {/* Paused overlay indicator */}
       {isActive && isPaused && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
-          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/70 text-white ring-1 ring-white/25 backdrop-blur-md">
+          <span className="flex h-16 w-16 items-center justify-center rounded-full bg-black/35 text-white ring-1 ring-white/30 backdrop-blur-md">
             <svg
               viewBox="0 0 24 24"
               fill="currentColor"
@@ -189,11 +221,26 @@ function ReelCard({
       {/* Bottom caption overlay */}
       <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent px-4 pt-16 pb-5">
         <div className="mb-1.5 flex items-center gap-2">
-          <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-bold text-zinc-950">
-            OT
-          </span>
+          {video.authorAvatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={video.authorAvatar}
+              alt={video.authorName || "Creator"}
+              className="h-6 w-6 rounded-full object-cover ring-1 ring-emerald-400/50"
+            />
+          ) : (
+            <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-[10px] font-bold text-zinc-950">
+              {video.authorName
+                ? video.authorName
+                    .split(/\s+/)
+                    .slice(0, 2)
+                    .map((part) => part[0]?.toUpperCase() || "")
+                    .join("") || "GF"
+                : "GF"}
+            </span>
+          )}
           <span className="text-xs font-semibold text-emerald-300">
-            OurTube Reels
+            {video.authorName || "GouthamFlix Reels"}
           </span>
           <span className="text-[11px] text-zinc-400">
             · {formatRelativeDate(video.createdAt)}
