@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
+import { Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+import { AppShell } from "@/components/AppShell";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
+const appleSans = Plus_Jakarta_Sans({
+  variable: "--font-apple-sans",
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
 });
 
 const geistMono = Geist_Mono({
@@ -14,16 +16,18 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "OurTube",
-  description: "Watch, share, and discover videos on OurTube.",
+  description: "Watch uploaded videos and vertical reels on OurTube.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
+      className={`${appleSans.variable} ${geistMono.variable} h-full antialiased dark`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full bg-[#050706] font-sans text-zinc-100 flex flex-col">
+        <AppShell>{children}</AppShell>
+      </body>
     </html>
   );
 }

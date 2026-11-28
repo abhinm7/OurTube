@@ -1,31 +1,40 @@
-export default function Home() {
+import { Suspense } from "react";
+import { connection } from "next/server";
+import { FeedGrid } from "@/components/FeedGrid";
+import { listVideos } from "@/lib/storage";
+
+async function FeedLoader() {
+  await connection();
+  const videos = await listVideos("feed");
+  return <FeedGrid videos={videos} />;
+}
+
+function FeedSkeleton() {
   return (
-    <main className="flex flex-1 items-center justify-center px-6 py-16">
-      <section className="flex w-full max-w-4xl flex-col items-center text-center">
-        <div className="mb-8 flex h-20 w-20 items-center justify-center rounded-[28px] bg-red-600 shadow-lg shadow-red-600/20">
-          <div className="ml-1 h-0 w-0 border-y-[12px] border-l-[18px] border-y-transparent border-l-white" />
-        </div>
-        <h1 className="text-5xl font-bold tracking-tight sm:text-7xl">
-          OurTube
-        </h1>
-        <p className="mt-5 max-w-xl text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-          Your place to watch, share, and discover videos with the world.
-        </p>
-        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <a
-            href="#discover"
-            className="inline-flex h-12 items-center justify-center rounded-full bg-red-600 px-6 font-semibold text-white transition-colors hover:bg-red-700"
-          >
-            Start watching
-          </a>
-          <a
-            href="#upload"
-            className="inline-flex h-12 items-center justify-center rounded-full border border-zinc-300 px-6 font-semibold transition-colors hover:bg-zinc-100 dark:border-zinc-700 dark:hover:bg-zinc-900"
-          >
-            Upload a video
-          </a>
-        </div>
-      </section>
-    </main>
+    <div className="mx-auto w-full max-w-7xl px-4 py-6 sm:px-6">
+      <div className="mb-5 h-7 w-24 animate-pulse rounded-md bg-zinc-800" />
+      <div className="grid grid-cols-1 gap-x-4 gap-y-7 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+        {Array.from({ length: 8 }).map((_, idx) => (
+          <div key={idx} className="flex flex-col gap-3">
+            <div className="aspect-video w-full animate-pulse rounded-xl bg-zinc-900" />
+            <div className="flex gap-3">
+              <div className="h-9 w-9 shrink-0 animate-pulse rounded-full bg-zinc-800" />
+              <div className="flex-1 space-y-2">
+                <div className="h-4 w-4/5 animate-pulse rounded bg-zinc-800" />
+                <div className="h-3 w-2/5 animate-pulse rounded bg-zinc-900" />
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<FeedSkeleton />}>
+      <FeedLoader />
+    </Suspense>
   );
 }
