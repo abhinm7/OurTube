@@ -7,6 +7,7 @@ import {
   dbInsertVideo,
   dbListVideos,
   dbListVideosByUser,
+  dbListVideosPage,
   isDatabaseConfigured,
 } from "./db";
 import { getHlsStreamUrl } from "./stream";
@@ -197,6 +198,67 @@ export async function listVideosByUser(userId: string): Promise<VideoItem[]> {
   }
   const items = await listVideos();
   return items.filter((item) => item.userId === userId);
+}
+
+export async function listReelsPage(params: {
+  offset?: number;
+  limit?: number;
+}): Promise<{ videos: VideoItem[]; total: number; nextOffset: number }> {
+  const limit = Math.min(10, Math.max(1, Math.floor(params.limit ?? 3)));
+  const rawOffset = Math.max(0, Math.floor(params.offset ?? 0));
+
+  if (isDatabaseConfigured()) {
+    const first = await dbListVideosPage({
+      kind: "reel",
+      limit,
+      offset: 0,
+    });
+    const total = first.total;
+    if (total === 0) {
+      return { videos: [], total: 0, nextOffset: 0 };
+    }
+
+    const start = rawOffset % total;
+    const primary =
+      start === 0
+        ? first.videos
+        : (await dbListVideosPage({ kind: "reel", limit, offset: start }))
+            .videos;
+
+    let combined = primary;
+    if (combined.length < limit && total > combined.length) {
+      const remaining = Math.min(limit - combined.length, total - combined.length);
+      const wrap = await dbListVideosPage({
+        kind: "reel",
+        limit: remaining,
+        offset: 0,
+      });
+      combined = [...combined, ...wrap.videos];
+    }
+
+    return {
+      videos: combined,
+      total,
+      nextOffset: (start + combined.length) % total,
+    };
+  }
+
+  const all = await listVideos("reel");
+  const total = all.length;
+  if (total === 0) {
+    return { videos: [], total: 0, nextOffset: 0 };
+  }
+  const start = rawOffset % total;
+  const count = Math.min(limit, total);
+  const videos: VideoItem[] = [];
+  for (let i = 0; i < count; i++) {
+    videos.push(all[(start + i) % total]);
+  }
+  return {
+    videos,
+    total,
+    nextOffset: (start + count) % total,
+  };
 }
 
 export async function getVideoById(id: string): Promise<VideoItem | null> {

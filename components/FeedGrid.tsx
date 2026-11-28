@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ShareButton } from "@/components/ShareButton";
 import { formatDuration, formatRelativeDate } from "@/lib/format";
 import type { VideoItem } from "@/lib/types";
 
@@ -122,6 +123,12 @@ export function FeedGrid({ videos }: { videos: VideoItem[] }) {
                   {formatRelativeDate(video.createdAt)}
                 </p>
               </div>
+              <ShareButton
+                path={`/watch/${video.id}`}
+                title={video.title}
+                description={video.description}
+                variant="icon"
+              />
             </div>
           </Link>
         ))}

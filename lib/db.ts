@@ -2,6 +2,8 @@ import { neon } from "@neondatabase/serverless";
 import type {
   StorageBackend,
   UserProfile,
+  VideoComment,
+  VideoEngagement,
   VideoItem,
   VideoKind,
 } from "./types";
@@ -58,12 +60,35 @@ export async function ensureVideosSchema(): Promise<void> {
       await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS author_name TEXT`;
       await sql`ALTER TABLE videos ADD COLUMN IF NOT EXISTS author_avatar TEXT`;
       await sql`
+        CREATE TABLE IF NOT EXISTS video_likes (
+          video_id TEXT NOT NULL,
+          actor_id TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (video_id, actor_id)
+        )
+      `;
+      await sql`
+        CREATE TABLE IF NOT EXISTS video_comments (
+          id TEXT PRIMARY KEY,
+          video_id TEXT NOT NULL,
+          user_id TEXT,
+          author_name TEXT NOT NULL,
+          author_avatar TEXT,
+          body TEXT NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+      `;
+      await sql`
         CREATE INDEX IF NOT EXISTS idx_videos_kind_created_at
         ON videos (kind, created_at DESC)
       `;
       await sql`
         CREATE INDEX IF NOT EXISTS idx_videos_user_created_at
         ON videos (user_id, created_at DESC)
+      `;
+      await sql`
+        CREATE INDEX IF NOT EXISTS idx_video_comments_video_created_at
+        ON video_comments (video_id, created_at DESC)
       `;
     })().catch((err) => {
       schemaPromise = null;
@@ -196,6 +221,11 @@ export async function dbUpdateUserAvatar(
       SET author_avatar = ${avatarUrl}
       WHERE user_id = ${userId}
     `;
+    await sql`
+      UPDATE video_comments
+      SET author_avatar = ${avatarUrl}
+      WHERE user_id = ${userId}
+    `;
   }
 
   return rows[0] ? mapUserRow(rows[0]) : null;
@@ -263,6 +293,40 @@ export async function dbListVideos(kind?: VideoKind): Promise<VideoItem[]> {
       `) as VideoRow[]);
 
   return rows.map(mapRow);
+}
+
+export async function dbListVideosPage(params: {
+  kind: VideoKind;
+  limit: number;
+  offset: number;
+}): Promise<{ videos: VideoItem[]; total: number }> {
+  await ensureVideosSchema();
+  const sql = getSql();
+  const [rawRows, rawCountRows] = await Promise.all([
+    sql`
+      SELECT id, title, description, kind, video_url, thumbnail_url,
+             duration, storage, storage_key, thumbnail_key,
+             user_id, author_name, author_avatar, created_at
+      FROM videos
+      WHERE kind = ${params.kind}
+      ORDER BY created_at DESC
+      LIMIT ${params.limit}
+      OFFSET ${params.offset}
+    `,
+    sql`
+      SELECT COUNT(*)::int AS total
+      FROM videos
+      WHERE kind = ${params.kind}
+    `,
+  ]);
+
+  const rows = rawRows as VideoRow[];
+  const countRows = rawCountRows as { total: number }[];
+
+  return {
+    videos: rows.map(mapRow),
+    total: Number(countRows[0]?.total ?? 0),
+  };
 }
 
 export async function dbListVideosByUser(userId: string): Promise<VideoItem[]> {
@@ -346,5 +410,202 @@ export async function dbDeleteVideo(id: string): Promise<VideoItem | null> {
               user_id, author_name, author_avatar, created_at
   `) as VideoRow[];
 
+  if (rows[0]) {
+    await sql`DELETE FROM video_likes WHERE video_id = ${id}`;
+    await sql`DELETE FROM video_comments WHERE video_id = ${id}`;
+  }
+
   return rows[0] ? mapRow(rows[0]) : null;
+}
+
+interface CommentRow {
+  id: string;
+  video_id: string;
+  user_id: string | null;
+  author_name: string;
+  author_avatar: string | null;
+  body: string;
+  created_at: string | Date;
+}
+
+function mapCommentRow(
+  row: CommentRow,
+  viewerUserId?: string | null,
+  isAdmin?: boolean
+): VideoComment {
+  const createdAt =
+    row.created_at instanceof Date
+      ? row.created_at.toISOString()
+      : String(row.created_at);
+
+  return {
+    id: row.id,
+    videoId: row.video_id,
+    userId: row.user_id ?? null,
+    authorName: row.author_name,
+    authorAvatar: row.author_avatar ?? null,
+    body: row.body,
+    createdAt,
+    canDelete: Boolean(
+      isAdmin || (viewerUserId && row.user_id === viewerUserId)
+    ),
+  };
+}
+
+export async function dbGetVideoEngagement(
+  videoId: string,
+  options?: {
+    actorId?: string | null;
+    viewerUserId?: string | null;
+    isAdmin?: boolean;
+  }
+): Promise<VideoEngagement> {
+  await ensureVideosSchema();
+  const sql = getSql();
+
+  const [rawLikeCountRows, rawLikedRows, rawCommentRows] = await Promise.all([
+    sql`
+      SELECT COUNT(*)::int AS count
+      FROM video_likes
+      WHERE video_id = ${videoId}
+    `,
+    options?.actorId
+      ? sql`
+          SELECT 1 AS ok
+          FROM video_likes
+          WHERE video_id = ${videoId} AND actor_id = ${options.actorId}
+          LIMIT 1
+        `
+      : Promise.resolve([]),
+    sql`
+      SELECT id, video_id, user_id, author_name, author_avatar, body, created_at
+      FROM video_comments
+      WHERE video_id = ${videoId}
+      ORDER BY created_at DESC
+      LIMIT 100
+    `,
+  ]);
+
+  const likeCountRows = rawLikeCountRows as { count: number }[];
+  const likedRows = rawLikedRows as { ok: number }[];
+  const commentRows = rawCommentRows as CommentRow[];
+
+  const comments = commentRows.map((row) =>
+    mapCommentRow(row, options?.viewerUserId, options?.isAdmin)
+  );
+
+  return {
+    likeCount: Number(likeCountRows[0]?.count ?? 0),
+    liked: likedRows.length > 0,
+    commentCount: comments.length,
+    comments,
+  };
+}
+
+export async function dbToggleVideoLike(
+  videoId: string,
+  actorId: string
+): Promise<{ likeCount: number; liked: boolean }> {
+  await ensureVideosSchema();
+  const sql = getSql();
+
+  const deleted = (await sql`
+    DELETE FROM video_likes
+    WHERE video_id = ${videoId} AND actor_id = ${actorId}
+    RETURNING video_id
+  `) as { video_id: string }[];
+
+  let liked = false;
+  if (deleted.length === 0) {
+    await sql`
+      INSERT INTO video_likes (video_id, actor_id)
+      VALUES (${videoId}, ${actorId})
+      ON CONFLICT DO NOTHING
+    `;
+    liked = true;
+  }
+
+  const countRows = (await sql`
+    SELECT COUNT(*)::int AS count
+    FROM video_likes
+    WHERE video_id = ${videoId}
+  `) as { count: number }[];
+
+  return {
+    likeCount: Number(countRows[0]?.count ?? 0),
+    liked,
+  };
+}
+
+export async function dbAddVideoComment(input: {
+  id: string;
+  videoId: string;
+  userId: string | null;
+  authorName: string;
+  authorAvatar: string | null;
+  body: string;
+}): Promise<{ comment: VideoComment; commentCount: number }> {
+  await ensureVideosSchema();
+  const sql = getSql();
+
+  const rows = (await sql`
+    INSERT INTO video_comments (id, video_id, user_id, author_name, author_avatar, body)
+    VALUES (
+      ${input.id},
+      ${input.videoId},
+      ${input.userId},
+      ${input.authorName},
+      ${input.authorAvatar},
+      ${input.body}
+    )
+    RETURNING id, video_id, user_id, author_name, author_avatar, body, created_at
+  `) as CommentRow[];
+
+  const countRows = (await sql`
+    SELECT COUNT(*)::int AS count
+    FROM video_comments
+    WHERE video_id = ${input.videoId}
+  `) as { count: number }[];
+
+  return {
+    comment: mapCommentRow(rows[0], input.userId, false),
+    commentCount: Number(countRows[0]?.count ?? 1),
+  };
+}
+
+export async function dbDeleteVideoComment(params: {
+  commentId: string;
+  videoId: string;
+  userId: string | null;
+  isAdmin: boolean;
+}): Promise<{ deleted: boolean; commentCount: number }> {
+  await ensureVideosSchema();
+  const sql = getSql();
+
+  const rows = params.isAdmin
+    ? ((await sql`
+        DELETE FROM video_comments
+        WHERE id = ${params.commentId} AND video_id = ${params.videoId}
+        RETURNING id
+      `) as { id: string }[])
+    : params.userId
+      ? ((await sql`
+          DELETE FROM video_comments
+          WHERE id = ${params.commentId}
+            AND video_id = ${params.videoId}
+            AND user_id = ${params.userId}
+          RETURNING id
+        `) as { id: string }[])
+      : [];
+
+  const countRows = (await sql`
+    SELECT COUNT(*)::int AS count
+    FROM video_comments
+    WHERE video_id = ${params.videoId}
+  `) as { count: number }[];
+
+  return {
+    deleted: rows.length > 0,
+    commentCount: Number(countRows[0]?.count ?? 0),
+  };
 }

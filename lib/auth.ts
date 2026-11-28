@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 
 export const ADMIN_COOKIE_NAME = "ourtube_admin_session";
 export const USER_COOKIE_NAME = "gouthamflix_user_session";
+export const VISITOR_COOKIE_NAME = "gf_visitor_id";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
 function getAdminEmail(): string {
@@ -110,6 +111,25 @@ export async function getAuthenticatedUserId(): Promise<string | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(USER_COOKIE_NAME)?.value;
   return verifyUserSessionToken(token);
+}
+
+export async function getCurrentActor(): Promise<{
+  actorId: string | null;
+  userId: string | null;
+  visitorId: string | null;
+}> {
+  const cookieStore = await cookies();
+  const userId = verifyUserSessionToken(
+    cookieStore.get(USER_COOKIE_NAME)?.value
+  );
+  const visitorId = cookieStore.get(VISITOR_COOKIE_NAME)?.value || null;
+  if (userId) {
+    return { actorId: `user:${userId}`, userId, visitorId };
+  }
+  if (visitorId) {
+    return { actorId: `anon:${visitorId}`, userId: null, visitorId };
+  }
+  return { actorId: null, userId: null, visitorId: null };
 }
 
 export function hashPassword(password: string): string {

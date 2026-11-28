@@ -1,22 +1,62 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { VideoPlayer } from "@/components/VideoPlayer";
+import { WatchEngagement } from "@/components/WatchEngagement";
+import { getCurrentActor, isAdminAuthenticated } from "@/lib/auth";
+import {
+  dbFindUserById,
+  dbGetVideoEngagement,
+  isDatabaseConfigured,
+  toPublicUser,
+} from "@/lib/db";
 import { formatDuration, formatRelativeDate } from "@/lib/format";
+import { buildVideoMetadata } from "@/lib/metadata";
 import { getVideoById, listVideos } from "@/lib/storage";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ id: string }>;
+}): Promise<Metadata> {
+  const { id } = await params;
+  return buildVideoMetadata(id, "/watch");
+}
 
 async function WatchContent({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   const { id } = await params;
-  const [video, allFeed] = await Promise.all([
+
+  const [video, allFeed, actor, isAdmin] = await Promise.all([
     getVideoById(id),
     listVideos("feed"),
+    getCurrentActor(),
+    isAdminAuthenticated(),
   ]);
 
   if (!video) {
     notFound();
   }
+
+  const [engagement, viewerRecord] = await Promise.all([
+    isDatabaseConfigured()
+      ? dbGetVideoEngagement(video.id, {
+          actorId: actor.actorId,
+          viewerUserId: actor.userId,
+          isAdmin,
+        })
+      : Promise.resolve({
+          likeCount: 0,
+          liked: false,
+          commentCount: 0,
+          comments: [],
+        }),
+    actor.userId && isDatabaseConfigured()
+      ? dbFindUserById(actor.userId)
+      : Promise.resolve(null),
+  ]);
 
   const upNext = allFeed.filter((item) => item.id !== video.id);
 
@@ -31,48 +71,17 @@ async function WatchContent({ params }: { params: Promise<{ id: string }> }) {
             initialDuration={video.duration}
           />
 
-          <div className="mt-4">
-            <h1 className="text-xl font-bold tracking-tight text-white sm:text-2xl">
-              {video.title}
-            </h1>
-            <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-zinc-400">
-              <span className="inline-flex items-center gap-1.5 font-medium text-zinc-200">
-                {video.authorAvatar ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={video.authorAvatar}
-                    alt={video.authorName || "Creator"}
-                    className="h-6 w-6 rounded-full object-cover ring-1 ring-emerald-500/35"
-                  />
-                ) : (
-                  <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500/15 text-[10px] font-bold text-emerald-400 ring-1 ring-emerald-500/30">
-                    {video.authorName
-                      ? video.authorName
-                          .split(/\s+/)
-                          .slice(0, 2)
-                          .map((part) => part[0]?.toUpperCase() || "")
-                          .join("") || "GF"
-                      : "GF"}
-                  </span>
-                )}
-                {video.authorName || "GouthamFlix"}
-              </span>
-              <span>·</span>
-              <span>{formatRelativeDate(video.createdAt)}</span>
-              {video.duration > 0 && (
-                <>
-                  <span>·</span>
-                  <span>{formatDuration(video.duration)}</span>
-                </>
-              )}
-            </div>
-
-            {video.description && (
-              <div className="mt-4 rounded-xl border border-emerald-500/15 bg-zinc-950/80 p-4 text-sm leading-relaxed whitespace-pre-wrap text-zinc-300">
-                {video.description}
-              </div>
-            )}
-          </div>
+          <WatchEngagement
+            videoId={video.id}
+            title={video.title}
+            description={video.description}
+            creatorName={video.authorName || "GouthamFlix"}
+            creatorAvatar={video.authorAvatar ?? null}
+            createdAt={video.createdAt}
+            duration={video.duration}
+            initialEngagement={engagement}
+            currentUser={viewerRecord ? toPublicUser(viewerRecord) : null}
+          />
         </div>
 
         <aside className="space-y-3">

@@ -1,12 +1,24 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { ReelsPlayer } from "@/components/ReelsPlayer";
-import { listVideos } from "@/lib/storage";
+import { getAuthenticatedUserId } from "@/lib/auth";
+import { listReelsPage } from "@/lib/storage";
 
 async function ReelsLoader() {
   await connection();
-  const reels = await listVideos("reel");
-  return <ReelsPlayer videos={reels} />;
+  const [page, userId] = await Promise.all([
+    listReelsPage({ offset: 0, limit: 3 }),
+    getAuthenticatedUserId(),
+  ]);
+
+  return (
+    <ReelsPlayer
+      videos={page.videos}
+      initialNextOffset={page.nextOffset}
+      totalReels={page.total}
+      isLoggedIn={Boolean(userId)}
+    />
+  );
 }
 
 function ReelsSkeleton() {
