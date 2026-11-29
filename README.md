@@ -1,18 +1,6 @@
 # GouthamFlix
 
-A fast, zero-budget video and short-form streaming platform built with Next.js, Cloudinary, and Neon Postgres. It combines a YouTube-style **Feed** & **Watch** player with a TikTok/Shorts-style infinite **Reels** viewer, **Profile** creator accounts, and an **Admin** studio.
-
----
-
-## What It Does
-
-- **Feed (`/`)** — Responsive grid of uploaded videos ordered newest-first with auto-generated thumbnails, durations, creator avatars, and quick share links.
-- **Custom Watch Player (`/watch/[id]`)** — Auto-plays on open with translucent **Play/Pause**, **-10s / +10s** skip buttons, scrubbable progress bar, **Fullscreen**, a **transparent loading spinner**, and **3-second inactivity auto-hide**.
-- **Infinite Shorts / Reels (`/reels`, `/reels/[id]`)** — Vertical snap-scrolling short videos loaded **3 at a time** that loop seamlessly back to the start when reaching the end, with mute/unmute, tap-to-pause, and swipe/arrow navigation.
-- **10-Second Chunked Streaming** — Uses Cloudinary HLS (`sp_auto` `.m3u8`) via `hls.js` (~10s forward buffer) for instant startup and smooth seeking, with automatic fallback to HTTP `206` byte-range MP4 streaming.
-- **Likes, Comments & Rich Share Previews** — YouTube-style like toggles and comments on both Feed videos and Reels, plus a **Share** dialog (Copy Link + WhatsApp) backed by dynamic OpenGraph/Twitter tags (`og:image`, `og:title`, `og:description`).
-- **Profile (`/profile`)** — Sign up / Login with **Phone Number + Password**, **First & Second Name**, and optional **Profile Picture (DP)**; manage **My Videos** and publish new **Videos / Shorts**.
-- **Admin Studio (`/admin`)** — Protected dashboard (default credentials: `admin` / `admin`) to upload and delete Feed videos or Reels.
+A fast, zero-budget video and short-form streaming platform built with Next.js, Cloudinary, and Neon Postgres.
 
 ---
 
@@ -23,7 +11,7 @@ A fast, zero-budget video and short-form streaming platform built with Next.js, 
 | Framework | Next.js `16.4.6` (App Router, Cache Components, Turbopack) |
 | UI & Styling | React `19.3.0`, TypeScript `5`, Tailwind CSS `4.3.3` |
 | Video Streaming | `hls.js` (HLS `.m3u8` adaptive chunks) + HTML5 Video Range fallback |
-| Media Storage & CDN | Cloudinary (Free Tier direct browser upload + auto thumbnails) or Local Disk |
+| Media Storage & CDN | Cloudinary (direct browser upload + auto thumbnails) or Local Disk |
 | Database | Neon Serverless Postgres (`@neondatabase/serverless`) |
 | Auth | Signed `HttpOnly` HMAC-SHA256 cookies + `scrypt` password hashing (`node:crypto`) |
 
@@ -41,11 +29,6 @@ Browser (Client)
                                                   Neon Postgres
                                        (users, videos, video_likes, video_comments)
 ```
-
-### How It Works
-1. **Direct-to-Storage Uploads:** Large videos upload straight from the browser to Cloudinary using a short-lived signature from `POST /api/admin/upload-signature`, bypassing Vercel's 4.5 MB serverless body limit. Locally without Cloudinary keys, files save to `.ourtube-data/media/` and stream via HTTP `206 Partial Content` byte-range responses.
-2. **Database-Backed Catalog & Engagement:** `lib/db.ts` auto-creates the `users`, `videos`, `video_likes`, and `video_comments` tables in Neon Postgres on first request (no manual migration step needed).
-3. **Shareable Link Previews:** `/watch/[id]` and `/reels/[id]` use `generateMetadata` (`lib/metadata.ts`) to render `og:title`, `og:description`, and Cloudinary JPEG `og:image` tags so WhatsApp and social apps display rich video cards.
 
 ### Project Structure
 
@@ -89,7 +72,7 @@ lib/
 
 ### 1. Prerequisites
 - **Node.js 20+** and **npm**
-- *(Optional for cloud/Vercel)* Free accounts on **Cloudinary** and **Neon Postgres**
+- *(Optional for cloud)* Free accounts on **Cloudinary** and **Neon Postgres**
 
 ### 2. Clone & Install
 
@@ -107,7 +90,7 @@ Copy `.env.example` to `.env`:
 cp .env.example .env
 ```
 
-Fill in `.env` based on your setup:
+Fill in `.env`:
 
 ```env
 # Admin login (/admin)
@@ -144,9 +127,3 @@ Open [http://localhost:3000](http://localhost:3000):
 npm run lint
 npm run build
 ```
-
-### 6. Deploy on Vercel
-
-1. Push the repository to GitHub and import it in **Vercel**.
-2. Add the environment variables from `.env` under **Project Settings → Environment Variables**.
-3. Deploy — Neon tables initialize automatically on the first request.
